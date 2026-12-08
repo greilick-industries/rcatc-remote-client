@@ -1,0 +1,20 @@
+{
+  "server": "remote.rapidchangeatc.com",
+  "serverPort": "",
+  "key": "",
+  "apiServer": "",
+  "appname": "RapidChange Remote Support",
+  "filename": "RapidChangeRemoteSupport",
+  "compname": "Greilick Industries LLC",
+  "urlLink": "",
+  "downloadLink": "",
+  "rdgen": false,
+  "delayFix": false,
+  "xOffline": false,
+  "removeNewVersionNotif": true,
+  "update_public_key": "",
+  "themeColor": "FA6401",
+  "themeSurfaceLight": "F8F7F5",
+  "themeSurfaceDark": "111111",
+  "themeMeColor": "FA6401"
+}
