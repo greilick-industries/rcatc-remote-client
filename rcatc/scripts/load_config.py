@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Turn greilick/client.json and greilick/custom.json into the environment variables
-greilick-windows.yml's build steps read.
+"""Turn rcatc/client.json and rcatc/custom.json into the environment variables
+rcatc-windows.yml's build steps read.
 
 Upstream RDGen builds these values in rdgenerator/views.py, generate_custom_client(),
 writes them to an encrypted secrets.json, and the generator workflow's decrypt-secrets
@@ -87,7 +87,7 @@ def build_env(client, custom):
     if not v["key"]:
         raise ConfigError(
             "client.json: key is empty. Put the RustDesk server's public key "
-            "(id_ed25519.pub on remote.rapidchangeatc.com) in greilick/client.json."
+            "(id_ed25519.pub on remote.rapidchangeatc.com) in rcatc/client.json."
         )
     if not v["server"]:
         raise ConfigError("client.json: server is empty")
@@ -188,8 +188,8 @@ def build_env(client, custom):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--client", default="greilick/client.json")
-    parser.add_argument("--custom", default="greilick/custom.json")
+    parser.add_argument("--client", default="rcatc/client.json")
+    parser.add_argument("--custom", default="rcatc/custom.json")
     parser.add_argument("--github-env", help="append NAME=value lines to this file")
     args = parser.parse_args(argv)
 

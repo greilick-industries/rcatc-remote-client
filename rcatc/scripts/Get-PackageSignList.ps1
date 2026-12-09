@@ -76,7 +76,7 @@ foreach ($file in Get-ChildItem -LiteralPath $root -Recurse -File) {
         $origin = 'downloaded'
     } else {
         $origin = 'UNCLASSIFIED'
-        $problems += "$rel is a PE file this workflow does not know ($sigText). Rule whether it is built here or downloaded, then add it to greilick/scripts/Get-PackageSignList.ps1."
+        $problems += "$rel is a PE file this workflow does not know ($sigText). Rule whether it is built here or downloaded, then add it to rcatc/scripts/Get-PackageSignList.ps1."
     }
     $rows += [pscustomobject]@{ File = $rel; Origin = $origin; Signature = $sigText }
 }

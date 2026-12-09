@@ -1,24 +1,24 @@
-# Greilick's own build of the RapidChange Remote Support client: Windows x64, signed with Greilick's Azure
+# RapidChange ATC's own build of the RapidChange Remote Support client: Windows x64, signed with our Azure
 # Artifact Signing (Trusted Signing) account, uploaded as a workflow artifact. Nothing is posted anywhere.
 #
 # Derived from generator-windows.yml (KICKOFF-2026-12-08-RRC-WIN1). That file and the other generator workflows stay
-# as upstream wrote them; GREILICK.md says how to port an upstream change into this one. Differences from upstream:
-#   - Settings come from greilick/client.json and greilick/custom.json, through greilick/scripts/load_config.py,
+# as upstream wrote them; RCATC.md says how to port an upstream change into this one. Differences from upstream:
+#   - Settings come from rcatc/client.json and rcatc/custom.json, through rcatc/scripts/load_config.py,
 #     instead of an encrypted secrets.json fetched from the RDGen web app. No GENURL, ZIP_PASSWORD or SIGN_BASE_URL.
-#   - The icon and logo are greilick/icon.png and greilick/logo.png, not downloads from the web app.
+#   - The icon and logo are rcatc/icon.png and rcatc/logo.png, not downloads from the web app.
 #   - The patch scripts and printer-adapter/ are read from this repo, never fetched from bryangerlach/rdgen.
 #   - RustDeskTempTopMostWindow is built by the build-topmostwindow job below, not by calling
 #     third-party-RustDeskTempTopMostWindow.yml: that workflow downloads and decrypts the secrets zip and posts to
 #     GENURL, so it cannot run without the web app.
 #   - Signing is Artifact Signing (signtool + Microsoft's dlib), in the code-signing environment, by OIDC. It signs
-#     only files this run compiled from source (greilick/scripts/Get-PackageSignList.ps1), then the final exe and msi,
+#     only files this run compiled from source (rcatc/scripts/Get-PackageSignList.ps1), then the final exe and msi,
 #     and Assert-Signed.ps1 checks every one before upload.
 #   - Every action is pinned to a full commit SHA.
 #
-# One-time setup this needs: GREILICK.md, "Before the first build".
+# One-time setup this needs: RCATC.md, "Before the first build".
 
-name: Greilick remote client (Windows)
-run-name: Greilick remote client (Windows) ${{ inputs.version }}
+name: RapidChange remote client (Windows)
+run-name: RapidChange remote client (Windows) ${{ inputs.version }}
 
 on:
   workflow_dispatch:
@@ -54,17 +54,17 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          sparse-checkout: greilick
+          sparse-checkout: rcatc
 
       # Ruling 5: the server's public key is filled in by hand once the server exists. Until then, stop here.
       - name: Require the server key
         shell: python
         run: |
           import json, sys
-          with open("greilick/client.json", encoding="utf-8") as f:
+          with open("rcatc/client.json", encoding="utf-8") as f:
               key = json.load(f).get("key", "")
           if not isinstance(key, str) or not key.strip():
-              print("::error file=greilick/client.json::The server key in greilick/client.json is empty. "
+              print("::error file=rcatc/client.json::The server key in rcatc/client.json is empty. "
                     "Copy the public key (id_ed25519.pub) from remote.rapidchangeatc.com into \"key\", "
                     "commit it, and run this workflow again. No client is built without it.")
               sys.exit(1)
@@ -86,7 +86,7 @@ jobs:
           fi
 
       - name: Check client.json and custom.json
-        run: python3 greilick/scripts/load_config.py > /dev/null
+        run: python3 rcatc/scripts/load_config.py > /dev/null
 
   generate-bridge:
     needs: config
@@ -155,9 +155,9 @@ jobs:
           persist-credentials: false
 
       # Stands in for the fetch-encrypted-secrets / decrypt-secrets pair.
-      - name: Load settings from greilick/client.json and greilick/custom.json
+      - name: Load settings from rcatc/client.json and rcatc/custom.json
         shell: bash
-        run: python3 _rcatc/greilick/scripts/load_config.py --client _rcatc/greilick/client.json --custom _rcatc/greilick/custom.json --github-env "$GITHUB_ENV"
+        run: python3 _rcatc/rcatc/scripts/load_config.py --client _rcatc/rcatc/client.json --custom _rcatc/rcatc/custom.json --github-env "$GITHUB_ENV"
 
       - name: Set custom app version
         continue-on-error: true
@@ -498,10 +498,10 @@ jobs:
           path: C:\vcpkg\installed
           key: vcpkg-windows-${{ env.VCPKG_COMMIT_ID }}-${{ env.VCPKG_TRIPLET }}
 
-      # Upstream's "magick stuff", from greilick/icon.png instead of a download.
+      # Upstream's "magick stuff", from rcatc/icon.png instead of a download.
       - name: magick stuff
         run: |
-          Copy-Item -LiteralPath ./_rcatc/greilick/icon.png -Destination ./res/iconx.png
+          Copy-Item -LiteralPath ./_rcatc/rcatc/icon.png -Destination ./res/iconx.png
           mv ./res/icon.ico ./res/icon.ico.bak
           mv ./res/icon.png ./res/icon.png.bak
           mv ./res/tray-icon.ico ./res/tray-icon.ico.bak
@@ -624,9 +624,9 @@ jobs:
           magick ./res/icon.png -resize 48x48 ./rustdesk/data/flutter_assets/assets/icon.png
           cp ./res/icon.ico ./rustdesk/data/flutter_assets/assets/icon.ico
 
-      # Upstream's "logo stuff", from greilick/logo.png instead of a download.
+      # Upstream's "logo stuff", from rcatc/logo.png instead of a download.
       - name: logo stuff
-        run: Copy-Item -LiteralPath ./_rcatc/greilick/logo.png -Destination ./rustdesk/data/flutter_assets/assets/logo.png -Force
+        run: Copy-Item -LiteralPath ./_rcatc/rcatc/logo.png -Destination ./rustdesk/data/flutter_assets/assets/logo.png -Force
 
       - name: find Runner.res
         # Windows: find Runner.res (compiled from ./flutter/windows/runner/Runner.rc), copy to ./Runner.res
@@ -668,7 +668,7 @@ jobs:
           SIGNING_ENDPOINT: ${{ vars.SIGNING_ENDPOINT }}
           SIGNING_ACCOUNT_NAME: ${{ vars.SIGNING_ACCOUNT_NAME }}
           SIGNING_PROFILE_NAME: ${{ vars.SIGNING_PROFILE_NAME }}
-        run: ./_rcatc/greilick/scripts/Install-ArtifactSigning.ps1 -OutDir $env:RUNNER_TEMP
+        run: ./_rcatc/rcatc/scripts/Install-ArtifactSigning.ps1 -OutDir $env:RUNNER_TEMP
 
       - name: Sign in to Azure for code signing
         uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
@@ -682,8 +682,8 @@ jobs:
       - name: Sign the files built here
         shell: pwsh
         run: |
-          $files = @(./_rcatc/greilick/scripts/Get-PackageSignList.ps1 -PackageDir ./rustdesk -AppExe "$($env:appname).exe")
-          ./_rcatc/greilick/scripts/Invoke-ArtifactSign.ps1 -Path $files
+          $files = @(./_rcatc/rcatc/scripts/Get-PackageSignList.ps1 -PackageDir ./rustdesk -AppExe "$($env:appname).exe")
+          ./_rcatc/rcatc/scripts/Invoke-ArtifactSign.ps1 -Path $files
 
       - name: Create custom.txt file
         shell: bash
@@ -733,7 +733,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "msbuild CustomActions failed" }
           $ca = @(Get-ChildItem -Recurse -File -Filter CustomActions.dll | Where-Object { $_.FullName -notmatch '\\packages\\' })
           if ($ca.Count -ne 1) { throw "Expected one CustomActions.dll; found $($ca.Count): $($ca.FullName -join ', ')" }
-          & "$env:GITHUB_WORKSPACE/_rcatc/greilick/scripts/Invoke-ArtifactSign.ps1" -Path $ca[0].FullName
+          & "$env:GITHUB_WORKSPACE/_rcatc/rcatc/scripts/Invoke-ArtifactSign.ps1" -Path $ca[0].FullName
           msbuild msi.sln -p:Configuration=Release -p:Platform=x64 /p:TargetVersion=Windows10
           if ($LASTEXITCODE -ne 0) { throw "msbuild msi.sln failed" }
           mv ./Package/bin/x64/Release/en-us/Package.msi ../../SignOutput/rustdesk.msi
@@ -750,7 +750,7 @@ jobs:
       # After packing: the final exe and msi.
       - name: sign exe and msi
         shell: pwsh
-        run: ./_rcatc/greilick/scripts/Invoke-ArtifactSign.ps1 -Path "./SignOutput/${{ env.filename }}.exe", "./SignOutput/${{ env.filename }}.msi"
+        run: ./_rcatc/rcatc/scripts/Invoke-ArtifactSign.ps1 -Path "./SignOutput/${{ env.filename }}.exe", "./SignOutput/${{ env.filename }}.msi"
 
       - name: Sign out of Azure
         if: always()
@@ -762,7 +762,7 @@ jobs:
       - name: Verify the signatures
         shell: pwsh
         run: |
-          ./_rcatc/greilick/scripts/Assert-Signed.ps1 -Require `
+          ./_rcatc/rcatc/scripts/Assert-Signed.ps1 -Require `
             "./SignOutput/${{ env.filename }}.exe", `
             "./SignOutput/${{ env.filename }}.msi", `
             "./rustdesk/${{ env.appname }}.exe", `

@@ -1,15 +1,15 @@
 # CLAUDE.md: rules for Claude Code in rcatc-remote-client
 
-This is Greilick's fork of `bryangerlach/rdgen` (GPL-3.0). It builds one thing: the signed Windows x64 RapidChange
-Remote Support client, which connects only to our RustDesk OSS server `remote.rapidchangeatc.com`. GREILICK.md says
+This is RapidChange ATC's fork of `bryangerlach/rdgen` (GPL-3.0). It builds one thing: the signed Windows x64 RapidChange
+Remote Support client, which connects only to our RustDesk OSS server `remote.rapidchangeatc.com`. RCATC.md says
 what the fork is for and how to build.
 
 ## What is ours
 
-- We use only `.github/workflows/greilick-windows.yml` and `greilick/` (settings, icon, logo, scripts).
+- We use only `.github/workflows/rcatc-windows.yml` and `rcatc/` (settings, icon, logo, scripts).
 - Everything else is untouched upstream code: the Django web app (`rdgen/`, `rdgenerator/`), upstream's
   `generator-*.yml` workflows, `fetch-encrypted-secrets.yml` and `.github/actions/decrypt-secrets/`. Don't edit them;
-  port what applies into our workflow instead (GREILICK.md, "Taking an upstream merge"). The one exception: the
+  port what applies into our workflow instead (RCATC.md, "Taking an upstream merge"). The one exception: the
   action SHA pins in `bridge.yml` and `third-party-RustDeskTempTopMostWindow.yml`.
 - `.github/patches/` and `printer-adapter/` are upstream files our build reads from this repo. Change them only by
   an upstream merge, reviewed.
@@ -29,11 +29,11 @@ what the fork is for and how to build.
   `SIGNING_ACCOUNT_NAME` and `SIGNING_PROFILE_NAME` name what signs.
 - No client secret, PFX or certificate file, anywhere.
 - The dlib's metadata excludes every credential type but the Azure CLI session, so it uses only what `azure/login`
-  opened and fails rather than trying another identity (`greilick/scripts/Install-ArtifactSigning.ps1`).
+  opened and fails rather than trying another identity (`rcatc/scripts/Install-ArtifactSigning.ps1`).
 - SHA-256 digests, Microsoft's timestamp server (`http://timestamp.acs.microsoft.com`). Signer common name:
   `Greilick Industries LLC`.
 - Sign only files this run compiled from source, then the final `.exe` and `.msi`. **Never sign a prebuilt
-  third-party binary without James's ruling.** `greilick/scripts/Get-PackageSignList.ps1` holds the classification
+  third-party binary without James's ruling.** `rcatc/scripts/Get-PackageSignList.ps1` holds the classification
   and fails on any PE file it doesn't know.
 - `Assert-Signed.ps1` checks every signed file (Valid, our CN, timestamped) before upload. Keep it last before upload.
 

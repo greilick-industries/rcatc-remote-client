@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
     Installs Microsoft's Artifact Signing (formerly Trusted Signing) client and writes its metadata file, for
-    greilick-windows.yml.
+    rcatc-windows.yml.
 
 .DESCRIPTION
     Downloads Microsoft.ArtifactSigning.Client from nuget.org at a pinned version, checks its SHA-256, and extracts
