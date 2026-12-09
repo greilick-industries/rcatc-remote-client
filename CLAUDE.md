@@ -21,10 +21,26 @@ what the fork is for and how to build.
 - Every action is pinned to a full commit SHA with its tag in a trailing comment. Verify a new SHA against the
   action's repo (`gh api repos/<owner>/<repo>/git/ref/tags/<tag>`); never invent one.
 
+## Brand and entity
+
+- RapidChange ATC (RCATC) is the brand and every namespace: `rcatc/`, `rcatc-windows.yml`, `RCATC.md`, job and
+  artifact names. Greilick Industries LLC is the legal entity and appears only as the signer CN that
+  `Assert-Signed.ps1` checks and as `compname` (the copyright line), plus the GitHub org in URLs.
+
 ## Signing (Azure Artifact Signing, formerly Trusted Signing)
 
-- The job that signs runs in the GitHub environment `code-signing` with `permissions: id-token: write`.
-- It signs in with `azure/login` by OIDC from the environment secrets `SIGNING_AZURE_CLIENT_ID`,
+- **No step that can request the Azure OIDC token runs third-party code.** Only the two signing jobs,
+  `sign-inner` and `sign-outer`, have `permissions: id-token: write` and the `code-signing` environment. Their steps
+  are limited to `actions/checkout` (this repo), `actions/download-artifact`, `actions/upload-artifact`,
+  `actions/setup-dotnet`, `azure/login`, our own `rcatc/scripts/` and the pinned signing package. Nothing from the
+  RustDesk checkout or any downloaded artifact is executed there; files are only classified, signed and verified.
+  A step that needs anything else goes in a job without the token, or to James.
+- The job shape: `build` (no token: everything up to the unsigned app folder, plus `CustomActions.dll`) →
+  `sign-inner` (signs the files built here and `CustomActions.dll`) → `package` (no token: packs the
+  self-extracting exe and builds the msi from the signed files, without rebuilding `CustomActions.dll`; a hash check
+  stops it if it changes) → `sign-outer` (signs the final `.exe` and `.msi`). The header of `rcatc-windows.yml` has
+  the graph and the artifacts passed between jobs.
+- They sign in with `azure/login` by OIDC from the environment secrets `SIGNING_AZURE_CLIENT_ID`,
   `SIGNING_AZURE_TENANT_ID` and `SIGNING_AZURE_SUBSCRIPTION_ID`. The environment variables `SIGNING_ENDPOINT`,
   `SIGNING_ACCOUNT_NAME` and `SIGNING_PROFILE_NAME` name what signs.
 - No client secret, PFX or certificate file, anywhere.

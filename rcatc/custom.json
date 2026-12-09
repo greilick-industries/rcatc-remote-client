@@ -21,6 +21,7 @@
     "allow-hide-cm": "N",
     "enable-remote-printer": "N",
     "enable-camera": "Y",
+    "allow-remove-wallpaper": "Y",
     "enable-terminal": "Y",
     "custom-rendezvous-server": "remote.rapidchangeatc.com",
     "api-server": ""

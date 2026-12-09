@@ -15,23 +15,45 @@ of the web app**. Our build is one workflow, `.github/workflows/rcatc-windows.ym
 | `rcatc/client.json` | Server, server key, app and company name, file name, patch switches, brand colors: the values upstream's `secrets.json` carried. |
 | `rcatc/custom.json` | The client's runtime config (`custom_.txt`): incoming-only, click-to-accept, one-time password, permissions. Key names as `generate_custom_client()` in `rdgenerator/views.py` writes them. |
 | `rcatc/icon.png`, `rcatc/logo.png` | App icon and in-app logo. |
-| `rcatc/scripts/` | `load_config.py` (turns the two JSON files into the build's environment, with upstream's defaults) and the signing scripts. |
+| `rcatc/scripts/` | `load_config.py` (turns the two JSON files into the build's environment, with upstream's defaults), `resize_icons.py` (the icon files, with Pillow pinned in `requirements-icons.txt`) and the signing scripts. |
 
 What the client does: it only accepts incoming sessions (`conn-type: incoming`); the customer clicks to accept every
 session (`approve-mode: click`); there is no permanent password; settings are locked; the update notice for stock
-RustDesk is removed; the theme follows the system with our brand colors.
+RustDesk is removed; the supporter may hide the customer's wallpaper during a session (`allow-remove-wallpaper`);
+the theme follows the system with our brand colors. Its website link is `https://rapidchangeatc.com` (`urlLink`) and
+its download link `https://lab.rapidchangeatc.com/support` (`downloadLink`), until a public download page exists.
 
 ## Running a build
 
 1. GitHub → **Actions** → **RapidChange remote client (Windows)** → **Run workflow**.
 2. **version**: a `rustdesk/rustdesk` tag, e.g. `1.5.4`. Required. **app_version** is optional and overrides the
    version string inside the client.
-3. When the run finishes, download the artifact **`rapidchange-remote-support-<version>`** (kept 30 days): the signed
+3. Approve the two signing jobs when GitHub asks (if the `code-signing` environment has a required reviewer).
+4. When the run finishes, download the artifact **`rapidchange-remote-support-<version>`** (kept 30 days): the signed
    `RapidChangeRemoteSupport.exe` and `RapidChangeRemoteSupport.msi`.
 
 The first job, **Check the build settings**, stops the run before anything builds if the server key in
-`client.json` is empty or a setting is invalid. The build job's summary lists every PE file in the package, where it
-came from, and whether it was signed.
+`client.json` is empty or a setting is invalid. The **Sign the files built here** job's summary lists every PE file
+in the package, where it came from, and whether it was signed.
+
+## How the build is split
+
+**No step that can request the Azure OIDC token runs third-party code.** The token (`id-token: write`) and the
+`code-signing` environment exist only on the two signing jobs, whose steps are limited to `actions/checkout` (this
+repo), `actions/download-artifact`, `actions/upload-artifact`, `actions/setup-dotnet`, `azure/login`, our own
+`rcatc/scripts/` and the pinned signing package. Nothing from the RustDesk checkout or a downloaded artifact runs
+there; files are only classified, signed and verified.
+
+| Job | Token | Does | Passes on |
+|---|---|---|---|
+| `config` | no | Checks the settings and version inputs. | — |
+| `generate-bridge`, `build-topmostwindow` | no | The Flutter bridge; `WindowInjection.dll`. | `bridge-artifact`, `topmostwindow-artifacts` |
+| `build` | no | Everything up to the unsigned app folder, and `CustomActions.dll`. | `unsigned-build`, `package-sources` |
+| `sign-inner` | **yes** | Classifies the PE files; signs those built here and `CustomActions.dll`; verifies. | `signed-inner` |
+| `package` | no | Packs the self-extracting exe; builds the msi around the signed `CustomActions.dll` without rebuilding it (a SHA-256 check stops the run if it changes). | `unsigned-final` |
+| `sign-outer` | **yes** | Signs the final exe and msi; verifies. | `rapidchange-remote-support-<version>` (30 days) |
+
+The intermediate artifacts are kept one day.
 
 ## Before the first build
 
@@ -45,12 +67,13 @@ came from, and whether it was signed.
    - secrets `SIGNING_AZURE_CLIENT_ID`, `SIGNING_AZURE_TENANT_ID`, `SIGNING_AZURE_SUBSCRIPTION_ID`;
    - variables `SIGNING_ENDPOINT` (e.g. `https://eus.codesigning.azure.net`, matching the account's region),
      `SIGNING_ACCOUNT_NAME`, `SIGNING_PROFILE_NAME`.
-   Same values as RCATC.Services' `code-signing` environment.
+   Same values as RCATC.Services' `code-signing` environment. Under **Deployment branches**, allow `master` only.
+   Optionally add James as a **required reviewer**: that means one approval per signing job, so two per build.
 3. **Enable Actions** on this repo.
 4. **The server key**: copy `id_ed25519.pub` from the RustDesk server into `"key"` in `rcatc/client.json` and
    commit it. It is the server's public key, not a secret.
-5. **The icon and logo**: `rcatc/icon.png` (square, 256 px or larger) and `rcatc/logo.png` are placeholders
-   until the real artwork is committed.
+5. **The icon and logo**: `rcatc/icon.png` and `rcatc/logo.png` are the real artwork. The icon must be square and
+   256 px or larger; `resize_icons.py` stops the build otherwise.
 
 ## Taking an upstream merge
 
@@ -61,7 +84,8 @@ Upstream changes reach our build only by hand. After merging `bryangerlach/rdgen
 2. **`printer-adapter/`**: read every change; our build compiles it and signs the DLL.
 3. **`generator-windows.yml`**: diff it against the previous upstream version and port what applies to
    `rcatc-windows.yml`: new build steps, new patch scripts, version bumps (Flutter, Rust, vcpkg, LLVM). Skip
-   anything that fetches from the web app, from `bryangerlach/*`, or signs through `SIGN_BASE_URL`.
+   anything that fetches from the web app, from `bryangerlach/*`, or signs through `SIGN_BASE_URL`. A new build
+   step goes in `build` or `package`, never in a signing job; a new `magick` command goes into `resize_icons.py`.
 4. **`rdgenerator/views.py`, `generate_custom_client()`**: if it changes a key name or a default, update
    `rcatc/custom.json` or `rcatc/scripts/load_config.py` to match.
 5. **Actions**: if upstream bumps an action in `bridge.yml` or `third-party-RustDeskTempTopMostWindow.yml`, re-pin it

@@ -13,7 +13,25 @@
 #   - Signing is Artifact Signing (signtool + Microsoft's dlib), in the code-signing environment, by OIDC. It signs
 #     only files this run compiled from source (rcatc/scripts/Get-PackageSignList.ps1), then the final exe and msi,
 #     and Assert-Signed.ps1 checks every one before upload.
+#   - The icon files are made by rcatc/scripts/resize_icons.py (Pillow, pinned by hash), not ImageMagick.
 #   - Every action is pinned to a full commit SHA.
+#
+# Signing-job rule (KICKOFF RRC-WIN2, ruling 2): no step that can request the Azure OIDC token runs third-party code.
+# Only sign-inner and sign-outer have `id-token: write` and the code-signing environment, and their steps are limited
+# to actions/checkout (this repo), actions/download-artifact, actions/upload-artifact, actions/setup-dotnet,
+# azure/login, our own rcatc/scripts/ and the pinned signing package. Nothing from the RustDesk checkout or any
+# downloaded artifact is executed there; files are only classified, signed and verified. The jobs:
+#
+#   config ─┬─ generate-bridge ──────┐
+#           └─ build-topmostwindow ──┴─ build ── sign-inner ── package ── sign-outer
+#
+#   build       (no token)  everything up to the unsigned app folder, plus CustomActions.dll.
+#                           Uploads unsigned-build (rustdesk/ and res/msi/x64/Release/CustomActions.dll) and
+#                           package-sources (the patched Cargo.toml, Cargo.lock, libs/portable/ and res/).
+#   sign-inner  (token)     signs the PE files built here and CustomActions.dll; verifies. Uploads signed-inner.
+#   package     (no token)  packs the self-extracting exe and builds the msi from the signed files, without
+#                           rebuilding CustomActions.dll. Uploads unsigned-final.
+#   sign-outer  (token)     signs the final exe and msi; verifies. Uploads rapidchange-remote-support-<version>.
 #
 # One-time setup this needs: RCATC.md, "Before the first build".
 
@@ -126,15 +144,11 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  build-for-windows-flutter:
-    name: Build and sign Windows x64
+  # No token here: this job runs the RustDesk build, Flutter, cargo, vcpkg and downloaded tools.
+  build:
+    name: Build Windows x64 (unsigned)
     needs: [config, generate-bridge, build-topmostwindow]
     runs-on: windows-2022
-    # Ruling 7: signing runs in the code-signing environment and signs in to Azure by OIDC.
-    environment: code-signing
-    permissions:
-      contents: read
-      id-token: write
     env:
       TARGET: x86_64-pc-windows-msvc
       VCPKG_TRIPLET: x64-windows-static
@@ -186,10 +200,11 @@ jobs:
           name: bridge-artifact
           path: ./
 
-      - name: Install ImageMagick on Windows
+      # Replaces upstream's Chocolatey ImageMagick install (ruling 5): Pillow from PyPI, version and wheels pinned.
+      - name: Install Pillow for the icon files
         run: |
-          choco install -y imagemagick.app --no-progress
-          Get-ChildItem -Path "${env:ProgramFiles}" | % { $_.FullName } | Select-String -Pattern "[\/\\]ImageMagick[^\/\\]*$" | Out-File -Append -FilePath $env:GITHUB_PATH -Encoding utf8
+          python -m pip install --require-hashes --only-binary :all: -r ./_rcatc/rcatc/scripts/requirements-icons.txt
+          if ($LASTEXITCODE -ne 0) { throw "pip install of Pillow failed" }
 
       - name: fix flutter_gpu_texture_renderer (fixed in master rustdesk)
         shell: bash
@@ -498,7 +513,11 @@ jobs:
           path: C:\vcpkg\installed
           key: vcpkg-windows-${{ env.VCPKG_COMMIT_ID }}-${{ env.VCPKG_TRIPLET }}
 
-      # Upstream's "magick stuff", from rcatc/icon.png instead of a download.
+      # Upstream's "magick stuff", from rcatc/icon.png instead of a download, made by Pillow instead of `magick`.
+      # resize_icons.py writes icon.ico (256,128,96,64,48,40,32,24,20,16: every size Windows asks for at 100-200%
+      # scaling), tray-icon.ico (a single 32x32 like upstream: the tray decodes the largest entry, and a 256 entry
+      # is shrunk to 16-24 px by the shell and comes out jagged), 32x32.png, 64x64.png, 128x128.png and
+      # 128x128@2x.png (256x256). It fails unless the icon is square and at least 256x256.
       - name: magick stuff
         run: |
           Copy-Item -LiteralPath ./_rcatc/rcatc/icon.png -Destination ./res/iconx.png
@@ -510,15 +529,8 @@ jobs:
           mv ./res/64x64.png ./res/64x64.png.bak
           mv ./res/128x128.png ./res/128x128.png.bak
           mv ./res/128x128@2x.png ./res/128x128@2x.png.bak
-          # every size Windows asks for at 100-200% scaling, so it never rescales on the fly
-          magick ./res/icon.png -define icon:auto-resize=256,128,96,64,48,40,32,24,20,16 ./res/icon.ico
-          # the tray decodes the largest entry of this file, so keep it a single 32x32 like upstream
-          # (a 256 entry here is shrunk to 16-24 px by the shell and comes out jagged)
-          magick ./res/icon.png -resize 32x32 ./res/tray-icon.ico
-          magick ./res/icon.png -resize 32x32 ./res/32x32.png
-          magick ./res/icon.png -resize 64x64 ./res/64x64.png
-          magick ./res/icon.png -resize 128x128 ./res/128x128.png
-          magick ./res/icon.png -resize 256x256 ./res/128x128@2x.png
+          python ./_rcatc/rcatc/scripts/resize_icons.py res --source ./res/icon.png --out-dir ./res
+          if ($LASTEXITCODE -ne 0) { throw "resize_icons.py res failed" }
 
       # Off in client.json (ruling 6): it disables the client's secure TCP handshake with the rendezvous server.
       - name: fix connection delay
@@ -617,11 +629,11 @@ jobs:
         continue-on-error: true
         run: |
           mv ./rustdesk/data/flutter_assets/assets/icon.svg ./rustdesk/data/flutter_assets/assets/icon.svg.bak
-          magick ./res/icon.png ./rustdesk/data/flutter_assets/assets/icon.svg
-          # assets/icon.png is loaded before icon.svg (which above only wraps the 256 px png) by the
-          # title bar (16 px), the connection manager (30 px) and the tray; 48 px serves all three
-          # with at most a 3x downscale. icon.ico is picked up for the shortcuts.
-          magick ./res/icon.png -resize 48x48 ./rustdesk/data/flutter_assets/assets/icon.png
+          # icon.svg only wraps the source png, as `magick icon.png icon.svg` did. assets/icon.png is loaded
+          # before icon.svg by the title bar (16 px), the connection manager (30 px) and the tray; 48 px serves
+          # all three with at most a 3x downscale. icon.ico is picked up for the shortcuts.
+          python ./_rcatc/rcatc/scripts/resize_icons.py assets --source ./res/icon.png --out-dir ./rustdesk/data/flutter_assets/assets
+          if ($LASTEXITCODE -ne 0) { throw "resize_icons.py assets failed" }
           cp ./res/icon.ico ./rustdesk/data/flutter_assets/assets/icon.ico
 
       # Upstream's "logo stuff", from rcatc/logo.png instead of a download.
@@ -656,7 +668,87 @@ jobs:
         shell: bash
         run: mv "./rustdesk/rustdesk.exe" "./rustdesk/${{ env.appname }}.exe"
 
-      # ---- Signing (ruling 7). The Azure session opens here, after the build, and the dlib uses only it. ----
+      # CustomActions.dll is compiled here, where third-party code may run, and signed in sign-inner. The package
+      # job builds the msi around this signed copy without recompiling it (ruling 2).
+      - name: Add MSBuild to PATH
+        uses: microsoft/setup-msbuild@30375c66a4eea26614e0d39710365f22f8b0af57 # v3.0.0
+
+      - name: Build CustomActions.dll
+        run: |
+          pushd ./res/msi
+          nuget restore msi.sln
+          if ($LASTEXITCODE -ne 0) { throw "nuget restore failed" }
+          msbuild msi.sln -t:CustomActions -p:Configuration=Release -p:Platform=x64 /p:TargetVersion=Windows10
+          if ($LASTEXITCODE -ne 0) { throw "msbuild CustomActions failed" }
+          popd
+          # The package job expects it where msbuild puts it for the solution ($(SolutionDir)x64\Release).
+          $ca = @(Get-ChildItem -Path ./res/msi -Recurse -File -Filter CustomActions.dll | Where-Object { $_.FullName -notmatch '\\packages\\' })
+          $expected = (Resolve-Path -LiteralPath ./res/msi).Path + '\x64\Release\CustomActions.dll'
+          if ($ca.Count -ne 1 -or $ca[0].FullName -ne $expected) {
+            throw "Expected one CustomActions.dll, at $expected; found $($ca.Count): $($ca.FullName -join ', ')"
+          }
+          Get-FileHash -Algorithm SHA256 -LiteralPath $expected | Format-List
+
+      - name: Upload the unsigned app folder and CustomActions.dll
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-build
+          path: |
+            ./rustdesk/
+            ./res/msi/x64/Release/CustomActions.dll
+          if-no-files-found: error
+          retention-days: 1
+
+      # What the package job needs from this job's patched tree: the workspace manifests (the portable packer is a
+      # workspace member; --locked needs the lock that matches), the packer crate with Runner.res, and res/ (icons,
+      # manifest.xml, the patched msi project). CustomActions.dll and its build tree are left out: the dll comes
+      # from signed-inner, and without its intermediates any rebuild would be a full recompile, which the package
+      # job's hash check catches.
+      - name: Upload the patched sources the package job needs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-sources
+          path: |
+            ./Cargo.toml
+            ./Cargo.lock
+            ./libs/portable/
+            ./res/
+            !./libs/portable/target/**
+            !./res/msi/x64/**
+            !./res/msi/CustomActions/x64/**
+            !./res/msi/packages/**
+          if-no-files-found: error
+          retention-days: 1
+
+  # Ruling 2: holds the OIDC token, so it runs nothing from the RustDesk checkout or the artifacts. It classifies,
+  # signs and verifies, with this repo's scripts and the pinned signing package only.
+  sign-inner:
+    name: Sign the files built here
+    needs: [config, build]
+    runs-on: windows-2022
+    environment: code-signing
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: _rcatc
+          sparse-checkout: rcatc
+          persist-credentials: false
+
+      - name: Download the unsigned app folder and CustomActions.dll
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-build
+          path: ./
+
+      # For appname, the app exe's name.
+      - name: Load settings from rcatc/client.json and rcatc/custom.json
+        shell: bash
+        run: python3 _rcatc/rcatc/scripts/load_config.py --client _rcatc/rcatc/client.json --custom _rcatc/rcatc/custom.json --github-env "$GITHUB_ENV"
+
       - name: Install the .NET runtime the signing dlib needs
         uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
         with:
@@ -677,13 +769,91 @@ jobs:
           tenant-id: ${{ secrets.SIGNING_AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.SIGNING_AZURE_SUBSCRIPTION_ID }}
 
-      # Before packing: the files this run compiled from source. Prebuilt downloads are listed, never signed, and an
-      # unknown PE file stops the build for James to rule on.
+      # The files this run compiled from source. Prebuilt downloads are listed, never signed, and an unknown PE file
+      # stops the build for James to rule on. CustomActions.dll is built here too, so it must arrive unsigned.
       - name: Sign the files built here
         shell: pwsh
         run: |
           $files = @(./_rcatc/rcatc/scripts/Get-PackageSignList.ps1 -PackageDir ./rustdesk -AppExe "$($env:appname).exe")
-          ./_rcatc/rcatc/scripts/Invoke-ArtifactSign.ps1 -Path $files
+          $ca = './res/msi/x64/Release/CustomActions.dll'
+          if (-not (Test-Path -LiteralPath $ca -PathType Leaf)) { throw "$ca is missing from unsigned-build." }
+          if ($null -ne (Get-AuthenticodeSignature -LiteralPath $ca).SignerCertificate) {
+            throw "$ca should have been built by this run but already carries a signature."
+          }
+          ./_rcatc/rcatc/scripts/Invoke-ArtifactSign.ps1 -Path ($files + $ca)
+
+      - name: Sign out of Azure
+        if: always()
+        continue-on-error: true
+        shell: pwsh
+        run: az logout
+
+      # Every file signed must be Valid, from our signer, and timestamped.
+      - name: Verify the signatures
+        shell: pwsh
+        run: |
+          ./_rcatc/rcatc/scripts/Assert-Signed.ps1 -Require `
+            "./rustdesk/$($env:appname).exe", `
+            "./rustdesk/librustdesk.dll", `
+            "./res/msi/x64/Release/CustomActions.dll"
+
+      - name: Upload the signed app folder and CustomActions.dll
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-inner
+          path: |
+            ./rustdesk/
+            ./res/msi/x64/Release/CustomActions.dll
+          if-no-files-found: error
+          retention-days: 1
+
+  # No token here: it compiles the portable packer, runs the app exe (preprocess.py asks it for its version) and
+  # builds the msi.
+  package:
+    name: Pack the exe and build the msi
+    needs: [build, sign-inner]
+    runs-on: windows-2022
+    env:
+      TARGET: x86_64-pc-windows-msvc
+    steps:
+      # The same RustDesk tag the build job used; the patched files it needs come from package-sources below.
+      - name: Checkout source code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: rustdesk/rustdesk
+          ref: refs/tags/${{ inputs.version }}
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: _rcatc
+          sparse-checkout: rcatc
+          persist-credentials: false
+
+      - name: Load settings from rcatc/client.json and rcatc/custom.json
+        shell: bash
+        run: python3 _rcatc/rcatc/scripts/load_config.py --client _rcatc/rcatc/client.json --custom _rcatc/rcatc/custom.json --github-env "$GITHUB_ENV"
+
+      - name: Restore the build job's patched sources
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package-sources
+          path: ./
+
+      - name: Download the signed app folder and CustomActions.dll
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed-inner
+          path: ./
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: ${{ env.SCITER_RUST_VERSION }}
+          targets: ${{ env.TARGET }}
+          components: "rustfmt"
 
       - name: Create custom.txt file
         shell: bash
@@ -706,9 +876,9 @@ jobs:
       - name: Add MSBuild to PATH
         uses: microsoft/setup-msbuild@30375c66a4eea26614e0d39710365f22f8b0af57 # v3.0.0
 
-      # As upstream, except: a failure stops the build (the msi is a required output), and CustomActions.dll, which
-      # this run compiles, is built first and signed before the Package project embeds it. The full build after it
-      # must not relink it; Assert-Signed.ps1 fails the run if it did.
+      # As upstream, except: a failure stops the build (the msi is a required output), and only the Package project
+      # is built, with BuildProjectReferences=false, so the signed CustomActions.dll from sign-inner is embedded as
+      # it is. Its SHA-256 before and after must match, or the build stops: something rebuilt a signed file.
       - name: Build msi
         env:
           APP_VERSION: ${{ inputs.app_version }}
@@ -720,6 +890,9 @@ jobs:
           if ($env:APP_VERSION -match '^(\d+)\.(\d+)\.(\d+)') {
             $msiVersion = "$($Matches[1]).$($Matches[2]).$($Matches[3])"
           }
+          $ca = (Resolve-Path -LiteralPath ./res/msi/x64/Release/CustomActions.dll).Path
+          $before = (Get-FileHash -Algorithm SHA256 -LiteralPath $ca).Hash
+          if ((Get-AuthenticodeSignature -LiteralPath $ca).Status -ne 'Valid') { throw "$ca from signed-inner is not validly signed." }
           pushd ./res/msi
           if ($msiVersion) {
             python preprocess.py --app-name "${{ env.appname }}" --arp -d ../../rustdesk --version "$msiVersion"
@@ -729,13 +902,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "preprocess.py failed" }
           nuget restore msi.sln
           if ($LASTEXITCODE -ne 0) { throw "nuget restore failed" }
-          msbuild msi.sln -t:CustomActions -p:Configuration=Release -p:Platform=x64 /p:TargetVersion=Windows10
-          if ($LASTEXITCODE -ne 0) { throw "msbuild CustomActions failed" }
-          $ca = @(Get-ChildItem -Recurse -File -Filter CustomActions.dll | Where-Object { $_.FullName -notmatch '\\packages\\' })
-          if ($ca.Count -ne 1) { throw "Expected one CustomActions.dll; found $($ca.Count): $($ca.FullName -join ', ')" }
-          & "$env:GITHUB_WORKSPACE/_rcatc/rcatc/scripts/Invoke-ArtifactSign.ps1" -Path $ca[0].FullName
-          msbuild msi.sln -p:Configuration=Release -p:Platform=x64 /p:TargetVersion=Windows10
-          if ($LASTEXITCODE -ne 0) { throw "msbuild msi.sln failed" }
+          msbuild msi.sln -t:Package -p:Configuration=Release -p:Platform=x64 -p:BuildProjectReferences=false /p:TargetVersion=Windows10
+          if ($LASTEXITCODE -ne 0) { throw "msbuild Package failed" }
+          $after = (Get-FileHash -Algorithm SHA256 -LiteralPath $ca).Hash
+          if ($after -ne $before) { throw "CustomActions.dll changed during the msi build ($before -> $after); it must not be rebuilt after signing." }
           mv ./Package/bin/x64/Release/en-us/Package.msi ../../SignOutput/rustdesk.msi
           sha256sum ../../SignOutput/rustdesk.msi
           popd
@@ -747,10 +917,67 @@ jobs:
           mv ./SignOutput/rustdesk.exe "./SignOutput/${{ env.filename }}.exe"
           mv ./SignOutput/rustdesk.msi "./SignOutput/${{ env.filename }}.msi"
 
-      # After packing: the final exe and msi.
+      - name: Upload the unsigned exe and msi
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-final
+          path: |
+            ./SignOutput/${{ env.filename }}.exe
+            ./SignOutput/${{ env.filename }}.msi
+          if-no-files-found: error
+          retention-days: 1
+
+  # Ruling 2: as sign-inner, holds the OIDC token and runs nothing it downloads.
+  sign-outer:
+    name: Sign the exe and msi
+    needs: [config, package]
+    runs-on: windows-2022
+    environment: code-signing
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: _rcatc
+          sparse-checkout: rcatc
+          persist-credentials: false
+
+      - name: Download the unsigned exe and msi
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-final
+          path: ./SignOutput
+
+      # For filename, the final files' name.
+      - name: Load settings from rcatc/client.json and rcatc/custom.json
+        shell: bash
+        run: python3 _rcatc/rcatc/scripts/load_config.py --client _rcatc/rcatc/client.json --custom _rcatc/rcatc/custom.json --github-env "$GITHUB_ENV"
+
+      - name: Install the .NET runtime the signing dlib needs
+        uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Install the Artifact Signing client
+        shell: pwsh
+        env:
+          SIGNING_ENDPOINT: ${{ vars.SIGNING_ENDPOINT }}
+          SIGNING_ACCOUNT_NAME: ${{ vars.SIGNING_ACCOUNT_NAME }}
+          SIGNING_PROFILE_NAME: ${{ vars.SIGNING_PROFILE_NAME }}
+        run: ./_rcatc/rcatc/scripts/Install-ArtifactSigning.ps1 -OutDir $env:RUNNER_TEMP
+
+      - name: Sign in to Azure for code signing
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ secrets.SIGNING_AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.SIGNING_AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.SIGNING_AZURE_SUBSCRIPTION_ID }}
+
       - name: sign exe and msi
         shell: pwsh
-        run: ./_rcatc/rcatc/scripts/Invoke-ArtifactSign.ps1 -Path "./SignOutput/${{ env.filename }}.exe", "./SignOutput/${{ env.filename }}.msi"
+        run: ./_rcatc/rcatc/scripts/Invoke-ArtifactSign.ps1 -Path "./SignOutput/$($env:filename).exe", "./SignOutput/$($env:filename).msi"
 
       - name: Sign out of Azure
         if: always()
@@ -758,15 +985,13 @@ jobs:
         shell: pwsh
         run: az logout
 
-      # Ruling 8: every file signed must be Valid, from Greilick Industries LLC, and timestamped.
+      # Every file signed must be Valid, from our signer, and timestamped.
       - name: Verify the signatures
         shell: pwsh
         run: |
           ./_rcatc/rcatc/scripts/Assert-Signed.ps1 -Require `
-            "./SignOutput/${{ env.filename }}.exe", `
-            "./SignOutput/${{ env.filename }}.msi", `
-            "./rustdesk/${{ env.appname }}.exe", `
-            "./rustdesk/librustdesk.dll"
+            "./SignOutput/$($env:filename).exe", `
+            "./SignOutput/$($env:filename).msi"
 
       - name: Upload the signed client
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
