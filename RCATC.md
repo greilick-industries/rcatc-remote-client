@@ -86,6 +86,8 @@ Upstream changes reach our build only by hand. After merging `bryangerlach/rdgen
    `rcatc-windows.yml`: new build steps, new patch scripts, version bumps (Flutter, Rust, vcpkg, LLVM). Skip
    anything that fetches from the web app, from `bryangerlach/*`, or signs through `SIGN_BASE_URL`. A new build
    step goes in `build` or `package`, never in a signing job; a new `magick` command goes into `resize_icons.py`.
+   Don't port seds that point the updater at `downloadLink` (`src/updater.rs`, `update_progress.dart`): it's a link
+   only.
 4. **`rdgenerator/views.py`, `generate_custom_client()`**: if it changes a key name or a default, update
    `rcatc/custom.json` or `rcatc/scripts/load_config.py` to match.
 5. **Actions**: if upstream bumps an action in `bridge.yml` or `third-party-RustDeskTempTopMostWindow.yml`, re-pin it
