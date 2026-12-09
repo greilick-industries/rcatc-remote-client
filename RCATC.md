@@ -41,7 +41,9 @@ in the package, where it came from, and whether it was signed.
 **No step that can request the Azure OIDC token runs third-party code.** The token (`id-token: write`) and the
 `code-signing` environment exist only on the two signing jobs, whose steps are limited to `actions/checkout` (this
 repo), `actions/download-artifact`, `actions/upload-artifact`, `actions/setup-dotnet`, `azure/login`, our own
-`rcatc/scripts/` and the pinned signing package. Nothing from the RustDesk checkout or a downloaded artifact runs
+`rcatc/scripts/` and two pinned NuGet packages (`Microsoft.Windows.SDK.BuildTools` for `signtool.exe`,
+`Microsoft.ArtifactSigning.Client` for the dlib only; each pinned by version and SHA-256 in
+`Install-ArtifactSigning.ps1`). Nothing from the RustDesk checkout or a downloaded artifact runs
 there; files are only classified, signed and verified.
 
 | Job | Token | Does | Passes on |
