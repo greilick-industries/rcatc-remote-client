@@ -13,7 +13,7 @@ of the web app**. Our build is one workflow, `.github/workflows/rcatc-windows.ym
 | File | What it holds |
 |---|---|
 | `rcatc/client.json` | Server, server key, app and company name, file name, patch switches, brand colors: the values upstream's `secrets.json` carried. |
-| `rcatc/custom.json` | The client's runtime config (`custom_.txt`): incoming-only, click-to-accept, one-time password, permissions. Key names as `generate_custom_client()` in `rdgenerator/views.py` writes them. |
+| `rcatc/custom.json` | The client's runtime config (`custom_.txt`): incoming-only, click-to-accept, one-time password, permissions. Key names as `generate_custom_client()` in `rdgenerator/views.py` writes them. The package job writes `custom_.txt` with `load_config.py --write-custom` (not from the environment) and `--check-custom` fails the build unless it decodes to `custom.json`, self-testing first that an empty file and a one-character change fail. |
 | `rcatc/icon.png`, `rcatc/logo.png` | App icon and in-app logo. |
 | `rcatc/scripts/` | `load_config.py` (turns the two JSON files into the build's environment, with upstream's defaults), `resize_icons.py` (the icon files, with Pillow pinned in `requirements-icons.txt`) and the signing scripts. |
 

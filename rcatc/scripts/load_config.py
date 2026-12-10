@@ -19,18 +19,36 @@ It fails, rather than building a client that would silently talk to the wrong se
 when the server key is empty, a value cannot be passed safely through the workflow's
 sed and shell steps, or custom.json disagrees with client.json.
 
+It also writes and checks the client's settings file, custom_.txt (KICKOFF RRC-WIN4).
+The package job used to write it with `echo -n "$CUSTOM"` from a step env alias of
+`custom`; on the Windows runner environment names are case-insensitive, the alias
+merged into the existing `custom`, Git Bash saw no `$CUSTOM`, and run 48541303339
+shipped a 0-byte file. So the file is written here, from the same value, and checked:
+
+  --write-custom PATH  writes the base64 `custom` value to PATH: ASCII, no newline,
+                       no BOM.
+  --check-custom PATH  fails unless PATH is non-empty, is strict base64, decodes to
+                       JSON, and that JSON equals custom.json parsed. It first runs a
+                       self-test on every call: a correct file must pass, and an empty
+                       file and a one-character change must both fail.
+
 Usage:
     python load_config.py [--client PATH] [--custom PATH] [--github-env PATH]
+                          [--write-custom PATH] [--check-custom PATH]
 
 With --github-env the variables are appended to that file (pass "$GITHUB_ENV");
-without it they are printed, one NAME=value per line.
+without it, and without --write-custom or --check-custom, they are printed, one
+NAME=value per line.
 """
 
 import argparse
 import base64
+import binascii
 import json
+import os
 import re
 import sys
+import tempfile
 
 # The keys a secrets.json carries that the Windows workflow still reads. Anything in
 # client.json outside this set is an error, so a typo cannot quietly drop a setting.
@@ -185,19 +203,92 @@ def build_env(client, custom):
     }
 
 
+def write_custom(path, encoded):
+    """Write the `custom` value as custom_.txt: ASCII bytes, no newline, no BOM."""
+    data = encoded.encode("ascii")
+    if not data:
+        raise ConfigError("the custom value is empty; refusing to write an empty custom_.txt")
+    with open(path, "wb") as f:
+        f.write(data)
+
+
+def check_custom(path, custom):
+    """Fail unless the file at path decodes to exactly the custom.json object."""
+    try:
+        with open(path, "rb") as f:
+            data = f.read()
+    except FileNotFoundError:
+        raise ConfigError(f"{path} not found")
+    if not data:
+        raise ConfigError(f"{path} is empty")
+    try:
+        decoded = base64.b64decode(data, validate=True)
+    except (binascii.Error, ValueError) as e:
+        raise ConfigError(f"{path} is not strict base64 ({len(data)} bytes): {e}")
+    try:
+        parsed = json.loads(decoded.decode("ascii"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as e:
+        raise ConfigError(f"{path} does not decode to ASCII JSON: {e}")
+    if parsed != custom:
+        raise ConfigError(f"{path} decodes to JSON that differs from custom.json")
+
+
+def self_test_check(encoded, custom):
+    """The guard's probes, run before every real check: the correct file must pass, and
+    an empty file and a one-character change must both fail."""
+    mid = len(encoded) // 2
+    swapped = "A" if encoded[mid] != "A" else "B"
+    cases = (
+        ("correct", encoded, True),
+        ("empty", "", False),
+        ("one character changed", encoded[:mid] + swapped + encoded[mid + 1:], False),
+    )
+    with tempfile.TemporaryDirectory() as d:
+        probe = os.path.join(d, "custom_.txt")
+        for name, content, should_pass in cases:
+            with open(probe, "wb") as f:
+                f.write(content.encode("ascii"))
+            try:
+                check_custom(probe, custom)
+                passed = True
+            except ConfigError:
+                passed = False
+            if passed != should_pass:
+                raise ConfigError(
+                    f"custom_.txt guard self-test: the {name} probe "
+                    f"{'failed' if should_pass else 'passed'}; the guard is broken"
+                )
+    print("custom_.txt guard self-test: correct passes; empty and one-character change fail")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--client", default="rcatc/client.json")
     parser.add_argument("--custom", default="rcatc/custom.json")
     parser.add_argument("--github-env", help="append NAME=value lines to this file")
+    parser.add_argument("--write-custom", metavar="PATH",
+                        help="write the base64 custom value to PATH (ASCII, no newline, no BOM)")
+    parser.add_argument("--check-custom", metavar="PATH",
+                        help="fail unless PATH decodes to custom.json (runs the self-test first)")
     args = parser.parse_args(argv)
 
     try:
-        env = build_env(_load(args.client), _load(args.custom))
+        custom = _load(args.custom)
+        env = build_env(_load(args.client), custom)
+        if args.write_custom:
+            write_custom(args.write_custom, env["custom"])
+            print(f"wrote {args.write_custom}: {os.path.getsize(args.write_custom)} bytes")
+        if args.check_custom:
+            self_test_check(env["custom"], custom)
+            check_custom(args.check_custom, custom)
+            print(f"{args.check_custom}: {os.path.getsize(args.check_custom)} bytes, "
+                  f"decodes to custom.json")
     except ConfigError as e:
         print(f"::error::{e}", file=sys.stderr)
         return 1
+    if (args.write_custom or args.check_custom) and not args.github_env:
+        return 0
 
     lines = [f"{k}={val}\n" for k, val in env.items()]
     if args.github_env:

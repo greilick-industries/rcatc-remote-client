@@ -855,12 +855,19 @@ jobs:
           targets: ${{ env.TARGET }}
           components: "rustfmt"
 
+      # Written by load_config.py, not from the environment (KICKOFF RRC-WIN4). Upstream's
+      # `echo -n "$CUSTOM"` with `CUSTOM: ${{ env.custom }}` wrote 0 bytes here: on Windows, environment names are
+      # case-insensitive, so the step's CUSTOM merged into the job's `custom`, and Git Bash saw no $CUSTOM.
+      # allowCustom.py makes the client read custom_.txt rather than custom.txt.
       - name: Create custom.txt file
         shell: bash
-        env:
-          CUSTOM: ${{ env.custom }}
-        run: |
-          echo -n "$CUSTOM" > ./rustdesk/custom_.txt
+        run: python3 _rcatc/rcatc/scripts/load_config.py --client _rcatc/rcatc/client.json --custom _rcatc/rcatc/custom.json --write-custom ./rustdesk/custom_.txt
+
+      # The guard: custom_.txt must be non-empty strict base64 of JSON equal to rcatc/custom.json. It self-tests
+      # first (an empty file and a one-character change must fail). Run before each installer is built from the folder.
+      - name: Check custom_.txt before packing
+        shell: bash
+        run: python3 _rcatc/rcatc/scripts/load_config.py --client _rcatc/rcatc/client.json --custom _rcatc/rcatc/custom.json --check-custom ./rustdesk/custom_.txt
 
       - name: Build self-extracted executable
         shell: bash
@@ -872,6 +879,10 @@ jobs:
           popd
           mkdir -p ./SignOutput
           mv ./target/release/rustdesk-portable-packer.exe "./SignOutput/rustdesk.exe"
+
+      - name: Check custom_.txt before the msi
+        shell: bash
+        run: python3 _rcatc/rcatc/scripts/load_config.py --client _rcatc/rcatc/client.json --custom _rcatc/rcatc/custom.json --check-custom ./rustdesk/custom_.txt
 
       - name: Add MSBuild to PATH
         uses: microsoft/setup-msbuild@30375c66a4eea26614e0d39710365f22f8b0af57 # v3.0.0
