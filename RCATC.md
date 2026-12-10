@@ -57,6 +57,8 @@ there; files are only classified, signed and verified.
 
 The intermediate artifacts are kept one day.
 
+The custom Flutter engine (`rustdesk/engine`, `main` release) is pinned by SHA-256 in `ENGINE_SHA256` on the build job's engine step. To update it, download the new zip, run `Get-FileHash -Algorithm SHA256`, and change the value, as a deliberate change made alongside a RustDesk version change.
+
 ## Before the first build
 
 1. **Azure.** On the app registration the signing uses (the one `RCATC.Services` signs Lab with), add a federated

@@ -442,12 +442,33 @@ jobs:
           channel: "stable"
           flutter-version: ${{ env.FLUTTER_VERSION }}
 
+      # The action sets FLUTTER_ROOT but, since 2026-12-10, no longer leaves its bin folder on PATH.
+      - name: Put flutter on PATH
+        shell: pwsh
+        run: |
+          $root = $env:FLUTTER_ROOT
+          if ([string]::IsNullOrWhiteSpace($root)) {
+            throw "FLUTTER_ROOT is empty: the Install flutter step did not set it."
+          }
+          $bin = Join-Path $root 'bin'
+          if (-not (Test-Path -LiteralPath (Join-Path $bin 'flutter.bat'))) {
+            throw "flutter.bat not found in $bin (FLUTTER_ROOT=$root)."
+          }
+          Add-Content -Path $env:GITHUB_PATH -Value $bin
+
       # https://github.com/flutter/flutter/issues/155685
+      # The engine is a mutable release asset ('main'), so it is pinned by SHA-256. Updating it is deliberate: see RCATC.md.
       - name: Replace engine with rustdesk custom flutter engine
+        env:
+          ENGINE_SHA256: ec8cabf36ee4ff24c8d98de25b00e70781eb03876265aee84d0fe554a110036e # rustdesk/engine 'main' windows-x64-release.zip, published 2024-12-01
         run: |
           flutter doctor -v
           flutter precache --windows
           Invoke-WebRequest -Uri https://github.com/rustdesk/engine/releases/download/main/windows-x64-release.zip -OutFile windows-x64-release.zip
+          $actual = (Get-FileHash -Algorithm SHA256 -Path windows-x64-release.zip).Hash
+          if ($actual -ne $env:ENGINE_SHA256) {
+            throw "Engine zip SHA-256 mismatch. Expected $($env:ENGINE_SHA256), got $actual."
+          }
           Expand-Archive -Path windows-x64-release.zip -DestinationPath windows-x64-release
           mv -Force windows-x64-release/*  C:/hostedtoolcache/windows/flutter/stable-${{ env.FLUTTER_VERSION }}-x64/bin/cache/artifacts/engine/windows-x64-release/
 
