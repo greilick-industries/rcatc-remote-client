@@ -1,9 +1,13 @@
-# RapidChange ATC's own build of the RapidChange Remote Support client: Windows x64, signed with our Azure
-# Artifact Signing (Trusted Signing) account, uploaded as a workflow artifact. Nothing is posted anywhere.
+# RapidChange ATC's own build of its two RustDesk clients: Windows x64, signed with our Azure Artifact Signing
+# (Trusted Signing) account, uploaded as a workflow artifact. Nothing is posted anywhere. The `app` input picks one
+# (KICKOFF RRC-WIN7):
+#   - remote-support:  RapidChange Remote Support, for customers: incoming only, click to accept.
+#   - support-console: RapidChange Support Console, for staff: outgoing only.
+# Each app's settings live in rcatc/<app>/ (client.json, custom.json); the icon and logo are shared.
 #
 # Derived from generator-windows.yml (KICKOFF-2026-12-08-RRC-WIN1). That file and the other generator workflows stay
 # as upstream wrote them; RCATC.md says how to port an upstream change into this one. Differences from upstream:
-#   - Settings come from rcatc/client.json and rcatc/custom.json, through rcatc/scripts/load_config.py,
+#   - Settings come from rcatc/<app>/client.json and custom.json, through rcatc/scripts/load_config.py --app,
 #     instead of an encrypted secrets.json fetched from the RDGen web app. No GENURL, ZIP_PASSWORD or SIGN_BASE_URL.
 #   - The icon and logo are rcatc/icon.png and rcatc/logo.png, not downloads from the web app.
 #   - The patch scripts and printer-adapter/ are read from this repo, never fetched from bryangerlach/rdgen.
@@ -31,16 +35,26 @@
 #   sign-inner  (token)     signs the PE files built here and CustomActions.dll; verifies. Uploads signed-inner.
 #   package     (no token)  packs the self-extracting exe and builds the msi from the signed files, without
 #                           rebuilding CustomActions.dll. Uploads unsigned-final.
-#   sign-outer  (token)     signs the final exe and msi; verifies. Uploads rapidchange-remote-support-<version>.
+#   sign-outer  (token)     signs the final exe and msi; verifies. Uploads rapidchange-<app>-<version>
+#                           (rapidchange-remote-support-<version> or rapidchange-support-console-<version>).
 #
 # One-time setup this needs: RCATC.md, "Before the first build".
 
 name: RapidChange remote client (Windows)
-run-name: RapidChange remote client (Windows) ${{ inputs.version }}
+run-name: RapidChange remote client (Windows) ${{ inputs.app }} ${{ inputs.version }}
 
 on:
   workflow_dispatch:
     inputs:
+      # KICKOFF RRC-WIN7, ruling 1: which app to build. Each has its settings in rcatc/<app>/.
+      app:
+        description: 'which app: remote-support (customers, incoming only) or support-console (staff, outgoing only)'
+        required: true
+        type: choice
+        default: remote-support
+        options:
+          - remote-support
+          - support-console
       version:
         description: 'rustdesk/rustdesk tag to build, e.g. 1.5.4'
         required: true
@@ -62,6 +76,8 @@ env:
   # vcpkg version: 2024.07.12
   VCPKG_COMMIT_ID: "9e593bb18ea69cc5095e012465dcd675a822ed0d"
   VERSION: "${{ inputs.version }}"
+  # The settings folder under rcatc/ that every "Load settings" step and the custom_.txt guard read.
+  RCATC_APP: "${{ inputs.app }}"
 
 jobs:
   # Runs before anything is built. Every other job needs it.
@@ -75,18 +91,24 @@ jobs:
           sparse-checkout: rcatc
 
       # Ruling 5: the server's public key is filled in by hand once the server exists. Until then, stop here.
+      # The app input is checked first: it names the settings folder every later step reads.
       - name: Require the server key
         shell: python
         run: |
-          import json, sys
-          with open("rcatc/client.json", encoding="utf-8") as f:
+          import json, os, sys
+          app = os.environ.get("RCATC_APP", "")
+          if app not in ("remote-support", "support-console"):
+              print(f"::error::app must be remote-support or support-console; got {app!r}")
+              sys.exit(1)
+          path = f"rcatc/{app}/client.json"
+          with open(path, encoding="utf-8") as f:
               key = json.load(f).get("key", "")
           if not isinstance(key, str) or not key.strip():
-              print("::error file=rcatc/client.json::The server key in rcatc/client.json is empty. "
+              print(f"::error file={path}::The server key in {path} is empty. "
                     "Copy the public key (id_ed25519.pub) from remote.rapidchangeatc.com into \"key\", "
                     "commit it, and run this workflow again. No client is built without it.")
               sys.exit(1)
-          print("Server key present.")
+          print(f"Server key present in {path}.")
 
       - name: Check the version inputs
         shell: bash
@@ -103,8 +125,8 @@ jobs:
             exit 1
           fi
 
-      - name: Check client.json and custom.json
-        run: python3 rcatc/scripts/load_config.py > /dev/null
+      - name: Check rcatc/<app>/client.json and custom.json
+        run: python3 rcatc/scripts/load_config.py --app "$RCATC_APP" > /dev/null
 
   generate-bridge:
     needs: config
@@ -169,9 +191,9 @@ jobs:
           persist-credentials: false
 
       # Stands in for the fetch-encrypted-secrets / decrypt-secrets pair.
-      - name: Load settings from rcatc/client.json and rcatc/custom.json
+      - name: Load settings from rcatc/<app>/client.json and custom.json
         shell: bash
-        run: python3 _rcatc/rcatc/scripts/load_config.py --client _rcatc/rcatc/client.json --custom _rcatc/rcatc/custom.json --github-env "$GITHUB_ENV"
+        run: python3 _rcatc/rcatc/scripts/load_config.py --app "$RCATC_APP" --github-env "$GITHUB_ENV"
 
       - name: Set custom app version
         continue-on-error: true
@@ -785,9 +807,9 @@ jobs:
           path: ./
 
       # For appname, the app exe's name.
-      - name: Load settings from rcatc/client.json and rcatc/custom.json
+      - name: Load settings from rcatc/<app>/client.json and custom.json
         shell: bash
-        run: python3 _rcatc/rcatc/scripts/load_config.py --client _rcatc/rcatc/client.json --custom _rcatc/rcatc/custom.json --github-env "$GITHUB_ENV"
+        run: python3 _rcatc/rcatc/scripts/load_config.py --app "$RCATC_APP" --github-env "$GITHUB_ENV"
 
       - name: Install the .NET runtime the signing dlib needs
         uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
@@ -872,9 +894,9 @@ jobs:
           sparse-checkout: rcatc
           persist-credentials: false
 
-      - name: Load settings from rcatc/client.json and rcatc/custom.json
+      - name: Load settings from rcatc/<app>/client.json and custom.json
         shell: bash
-        run: python3 _rcatc/rcatc/scripts/load_config.py --client _rcatc/rcatc/client.json --custom _rcatc/rcatc/custom.json --github-env "$GITHUB_ENV"
+        run: python3 _rcatc/rcatc/scripts/load_config.py --app "$RCATC_APP" --github-env "$GITHUB_ENV"
 
       - name: Restore the build job's patched sources
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -901,13 +923,13 @@ jobs:
       # allowCustom.py makes the client read custom_.txt rather than custom.txt.
       - name: Create custom.txt file
         shell: bash
-        run: python3 _rcatc/rcatc/scripts/load_config.py --client _rcatc/rcatc/client.json --custom _rcatc/rcatc/custom.json --write-custom ./rustdesk/custom_.txt
+        run: python3 _rcatc/rcatc/scripts/load_config.py --app "$RCATC_APP" --write-custom ./rustdesk/custom_.txt
 
-      # The guard: custom_.txt must be non-empty strict base64 of JSON equal to rcatc/custom.json. It self-tests
+      # The guard: custom_.txt must be non-empty strict base64 of JSON equal to rcatc/<app>/custom.json. It self-tests
       # first (an empty file and a one-character change must fail). Run before each installer is built from the folder.
       - name: Check custom_.txt before packing
         shell: bash
-        run: python3 _rcatc/rcatc/scripts/load_config.py --client _rcatc/rcatc/client.json --custom _rcatc/rcatc/custom.json --check-custom ./rustdesk/custom_.txt
+        run: python3 _rcatc/rcatc/scripts/load_config.py --app "$RCATC_APP" --check-custom ./rustdesk/custom_.txt
 
       - name: Build self-extracted executable
         shell: bash
@@ -922,7 +944,7 @@ jobs:
 
       - name: Check custom_.txt before the msi
         shell: bash
-        run: python3 _rcatc/rcatc/scripts/load_config.py --client _rcatc/rcatc/client.json --custom _rcatc/rcatc/custom.json --check-custom ./rustdesk/custom_.txt
+        run: python3 _rcatc/rcatc/scripts/load_config.py --app "$RCATC_APP" --check-custom ./rustdesk/custom_.txt
 
       - name: Add MSBuild to PATH
         uses: microsoft/setup-msbuild@30375c66a4eea26614e0d39710365f22f8b0af57 # v3.0.0
@@ -944,11 +966,16 @@ jobs:
           $ca = (Resolve-Path -LiteralPath ./res/msi/x64/Release/CustomActions.dll).Path
           $before = (Get-FileHash -Algorithm SHA256 -LiteralPath $ca).Hash
           if ((Get-AuthenticodeSignature -LiteralPath $ca).Status -ne 'Valid') { throw "$ca from signed-inner is not validly signed." }
+          # An outgoing-only app (support-console) passes --conn-type outgoing: RustDesk.wxs then skips creating and
+          # starting the service, the tray autostart and the SoftwareSASGeneration policy, as the exe's own installer
+          # does for outgoing-only clients. Nothing is passed for remote-support, so its msi is built as before.
+          $connArgs = @()
+          if ($env:connType -eq 'outgoing') { $connArgs = @('--conn-type', 'outgoing') }
           pushd ./res/msi
           if ($msiVersion) {
-            python preprocess.py --app-name "${{ env.appname }}" --arp -d ../../rustdesk --version "$msiVersion"
+            python preprocess.py --app-name "${{ env.appname }}" --arp -d ../../rustdesk --version "$msiVersion" @connArgs
           } else {
-            python preprocess.py --app-name "${{ env.appname }}" --arp -d ../../rustdesk
+            python preprocess.py --app-name "${{ env.appname }}" --arp -d ../../rustdesk @connArgs
           }
           if ($LASTEXITCODE -ne 0) { throw "preprocess.py failed" }
           nuget restore msi.sln
@@ -1002,9 +1029,9 @@ jobs:
           path: ./SignOutput
 
       # For filename, the final files' name.
-      - name: Load settings from rcatc/client.json and rcatc/custom.json
+      - name: Load settings from rcatc/<app>/client.json and custom.json
         shell: bash
-        run: python3 _rcatc/rcatc/scripts/load_config.py --client _rcatc/rcatc/client.json --custom _rcatc/rcatc/custom.json --github-env "$GITHUB_ENV"
+        run: python3 _rcatc/rcatc/scripts/load_config.py --app "$RCATC_APP" --github-env "$GITHUB_ENV"
 
       - name: Install the .NET runtime the signing dlib needs
         uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
@@ -1047,7 +1074,7 @@ jobs:
       - name: Upload the signed client
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: rapidchange-remote-support-${{ inputs.version }}
+          name: rapidchange-${{ inputs.app }}-${{ inputs.version }}
           path: |
             ./SignOutput/${{ env.filename }}.exe
             ./SignOutput/${{ env.filename }}.msi

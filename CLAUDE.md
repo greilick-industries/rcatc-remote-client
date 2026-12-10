@@ -1,8 +1,9 @@
 # CLAUDE.md: rules for Claude Code in rcatc-remote-client
 
-This is RapidChange ATC's fork of `bryangerlach/rdgen` (GPL-3.0). It builds one thing: the signed Windows x64 RapidChange
-Remote Support client, which connects only to our RustDesk OSS server `remote.rapidchangeatc.com`. RCATC.md says
-what the fork is for and how to build.
+This is RapidChange ATC's fork of `bryangerlach/rdgen` (GPL-3.0). It builds two signed Windows x64 RustDesk clients
+from one workflow, both connecting only to our RustDesk OSS server `remote.rapidchangeatc.com`: RapidChange Remote
+Support (customers, incoming only) and RapidChange Support Console (staff, outgoing only). RCATC.md says what the
+fork is for and how to build.
 
 ## What is ours
 

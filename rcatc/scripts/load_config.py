@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
-"""Turn rcatc/client.json and rcatc/custom.json into the environment variables
-rcatc-windows.yml's build steps read.
+"""Turn one app's rcatc/<app>/client.json and rcatc/<app>/custom.json into the
+environment variables rcatc-windows.yml's build steps read. --app picks the folder
+(remote-support or support-console, KICKOFF RRC-WIN7); --client and --custom
+override either path.
 
 Upstream RDGen builds these values in rdgenerator/views.py, generate_custom_client(),
 writes them to an encrypted secrets.json, and the generator workflow's decrypt-secrets
@@ -17,7 +19,10 @@ ruling 3), and this script stands in for both halves:
 
 It fails, rather than building a client that would silently talk to the wrong server,
 when the server key is empty, a value cannot be passed safely through the workflow's
-sed and shell steps, or custom.json disagrees with client.json.
+sed and shell steps, or custom.json disagrees with client.json. An incoming
+custom.json must override custom-rendezvous-server to client.json's server; an
+outgoing one must override both custom-rendezvous-server and key to client.json's
+server and key; any other conn-type fails.
 
 It also writes and checks the client's settings file, custom_.txt (KICKOFF RRC-WIN4).
 The package job used to write it with `echo -n "$CUSTOM"` from a step env alias of
@@ -33,7 +38,8 @@ shipped a 0-byte file. So the file is written here, from the same value, and che
                        file and a one-character change must both fail.
 
 Usage:
-    python load_config.py [--client PATH] [--custom PATH] [--github-env PATH]
+    python load_config.py --app {remote-support,support-console}
+                          [--client PATH] [--custom PATH] [--github-env PATH]
                           [--write-custom PATH] [--check-custom PATH]
 
 With --github-env the variables are appended to that file (pass "$GITHUB_ENV");
@@ -58,6 +64,12 @@ STRING_KEYS = (
     "themeColor", "themeSurfaceLight", "themeSurfaceDark", "themeMeColor",
 )
 BOOL_KEYS = ("rdgen", "delayFix", "xOffline", "removeNewVersionNotif")
+
+# The apps this repo builds (KICKOFF RRC-WIN7, ruling 1): each has its own settings
+# folder, rcatc/<app>/, holding client.json and custom.json. The workflow's `app`
+# input takes the same values.
+APPS = ("remote-support", "support-console")
+RCATC_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # Characters that would break the workflow's `sed -e 's|old|new|'` steps, its quoted
 # shell arguments or a GITHUB_ENV line.
@@ -168,13 +180,34 @@ def build_env(client, custom):
             f"custom.json app-name is {custom.get('app-name')!r}; client.json appname "
             f"is {appname_display!r}"
         )
-    if custom.get("conn-type") == "incoming":
-        rendezvous = custom.get("override-settings", {}).get("custom-rendezvous-server")
+    # KICKOFF RRC-WIN7, ruling 5: each direction must name our server, and any other
+    # conn-type (or none, which RustDesk treats as both directions) fails.
+    conn_type = custom.get("conn-type")
+    overrides = custom.get("override-settings", {})
+    if not isinstance(overrides, dict):
+        raise ConfigError("custom.json override-settings must be a JSON object")
+    rendezvous = overrides.get("custom-rendezvous-server")
+    if conn_type == "incoming":
         if rendezvous != v["server"]:
             raise ConfigError(
                 f"custom.json override-settings.custom-rendezvous-server is "
                 f"{rendezvous!r}; client.json server is {v['server']!r}"
             )
+    elif conn_type == "outgoing":
+        if rendezvous != v["server"]:
+            raise ConfigError(
+                f"custom.json (outgoing) must set override-settings.custom-rendezvous-server "
+                f"to client.json server {v['server']!r}; it is {rendezvous!r}"
+            )
+        if overrides.get("key") != v["key"]:
+            raise ConfigError(
+                f"custom.json (outgoing) must set override-settings.key to client.json "
+                f"key {v['key']!r}; it is {overrides.get('key')!r}"
+            )
+    else:
+        raise ConfigError(
+            f"custom.json conn-type must be 'incoming' or 'outgoing', got {conn_type!r}"
+        )
     if "password" in custom:
         raise ConfigError("custom.json must not carry a password (ruling 4)")
 
@@ -189,6 +222,9 @@ def build_env(client, custom):
         "key": v["key"],
         "apiServer": v["apiServer"],
         "custom": encoded,
+        # Read by the msi step only: an outgoing build passes --conn-type outgoing to
+        # preprocess.py, so the msi neither creates the service nor sets the SAS policy.
+        "connType": conn_type,
         "appname": appname,
         "filename": filename,
         "compname": compname,
@@ -264,14 +300,20 @@ def self_test_check(encoded, custom):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--client", default="rcatc/client.json")
-    parser.add_argument("--custom", default="rcatc/custom.json")
+    parser.add_argument("--app", choices=APPS, required=True,
+                        help="which app's settings folder under rcatc/ to read")
+    parser.add_argument("--client", help="override: path to client.json")
+    parser.add_argument("--custom", help="override: path to custom.json")
     parser.add_argument("--github-env", help="append NAME=value lines to this file")
     parser.add_argument("--write-custom", metavar="PATH",
                         help="write the base64 custom value to PATH (ASCII, no newline, no BOM)")
     parser.add_argument("--check-custom", metavar="PATH",
                         help="fail unless PATH decodes to custom.json (runs the self-test first)")
     args = parser.parse_args(argv)
+    app_dir = os.path.join(RCATC_DIR, args.app)
+    args.client = args.client or os.path.join(app_dir, "client.json")
+    args.custom = args.custom or os.path.join(app_dir, "custom.json")
+    print(f"settings: {args.client}, {args.custom}", file=sys.stderr)
 
     try:
         custom = _load(args.custom)

@@ -1,0 +1,11 @@
+{
+  "conn-type": "outgoing",
+  "disable-settings": "Y",
+  "app-name": "RapidChange Support Console",
+  "override-settings": {
+    "hide-powered-by-me": "Y",
+    "custom-rendezvous-server": "remote.rapidchangeatc.com",
+    "key": "gB3SNdt7XhViw2qCmBWi1cljXWhbNgZq3O3PwrzpzKM=",
+    "api-server": ""
+  }
+}

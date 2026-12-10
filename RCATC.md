@@ -1,39 +1,69 @@
-# RCATC.md: the RapidChange Remote Support client
+# RCATC.md: the RapidChange remote support clients
 
 ## What this fork is for
 
-Support staff take over a customer's PC during an attended session with **RapidChange Remote Support**, a branded
-RustDesk client that connects only to our self-hosted RustDesk OSS server, `remote.rapidchangeatc.com`. This repo
-builds that client for Windows x64, signs it as Greilick Industries LLC, and leaves it as a workflow artifact.
+Support staff take over a customer's PC during an attended session. Two branded RustDesk clients, both connecting
+only to our self-hosted RustDesk OSS server, `remote.rapidchangeatc.com`, make up a session:
+
+- **RapidChange Remote Support** (`remote-support`), on the customer's PC: incoming only.
+- **RapidChange Support Console** (`support-console`), on the staff PC: outgoing only, so a staff PC can't be
+  connected to through it.
+
+This repo builds either one for Windows x64, signs it as Greilick Industries LLC, and leaves it as a workflow
+artifact.
 
 It is a fork of `bryangerlach/rdgen`. Upstream is a Django web app that dispatches generator workflows; **we use none
-of the web app**. Our build is one workflow, `.github/workflows/rcatc-windows.yml`, and its settings live in
-`rcatc/`:
+of the web app**. Our build is one workflow, `.github/workflows/rcatc-windows.yml`; its `app` input picks which client
+to build, and each client's settings live in its own folder under `rcatc/`:
 
 | File | What it holds |
 |---|---|
-| `rcatc/client.json` | Server, server key, app and company name, file name, patch switches, brand colors: the values upstream's `secrets.json` carried. |
-| `rcatc/custom.json` | The client's runtime config (`custom_.txt`): incoming-only, click-to-accept, one-time password, permissions. Key names as `generate_custom_client()` in `rdgenerator/views.py` writes them. The package job writes `custom_.txt` with `load_config.py --write-custom` (not from the environment) and `--check-custom` fails the build unless it decodes to `custom.json`, self-testing first that an empty file and a one-character change fail. |
-| `rcatc/icon.png`, `rcatc/logo.png` | App icon and in-app logo. |
-| `rcatc/scripts/` | `load_config.py` (turns the two JSON files into the build's environment, with upstream's defaults), `resize_icons.py` (the icon files, with Pillow pinned in `requirements-icons.txt`) and the signing scripts. |
+| `rcatc/<app>/client.json` | Server, server key, app and company name, file name, patch switches, brand colors: the values upstream's `secrets.json` carried. |
+| `rcatc/<app>/custom.json` | The client's runtime config (`custom_.txt`): direction, locked settings, and for Remote Support the incoming-side permissions. Key names as `generate_custom_client()` in `rdgenerator/views.py` writes them. The package job writes `custom_.txt` with `load_config.py --write-custom` (not from the environment) and `--check-custom` fails the build unless it decodes to the app's `custom.json`, self-testing first that an empty file and a one-character change fail. |
+| `rcatc/icon.png`, `rcatc/logo.png` | App icon and in-app logo, shared by both apps. |
+| `rcatc/scripts/` | `load_config.py --app <app>` (turns that app's two JSON files into the build's environment, with upstream's defaults, and cross-checks them), `resize_icons.py` (the icon files, with Pillow pinned in `requirements-icons.txt`) and the signing scripts. |
 
-What the client does: it only accepts incoming sessions (`conn-type: incoming`); the customer clicks to accept every
-session (`approve-mode: click`); there is no permanent password; settings are locked; the update notice for stock
-RustDesk is removed; the supporter may hide the customer's wallpaper during a session (`allow-remove-wallpaper`);
-the theme follows the system with our brand colors. Its website link is `https://rapidchangeatc.com` (`urlLink`) and
-its download link `https://lab.rapidchangeatc.com/support` (`downloadLink`), until a public download page exists.
+`<app>` is `remote-support` or `support-console`. The two `client.json` files differ only in `appname` and
+`filename`; server, key, company name, links and theme colors must stay the same in both.
+
+What **Remote Support** does: it only accepts incoming sessions (`conn-type: incoming`); the customer clicks to accept
+every session (`approve-mode: click`); there is no permanent password; settings are locked; the update notice for
+stock RustDesk is removed; the supporter may hide the customer's wallpaper during a session
+(`allow-remove-wallpaper`); the theme follows the system with our brand colors. Its website link is
+`https://rapidchangeatc.com` (`urlLink`) and its download link `https://lab.rapidchangeatc.com/support`
+(`downloadLink`), until a public download page exists.
+
+What **Support Console** does: it only makes outgoing sessions (`conn-type: outgoing`): it never registers with the
+server or listens for connections, and its msi installs no service. Settings are locked; the ID server and key are
+built in and also locked in `custom.json` (`override-settings`: `custom-rendezvous-server`, `key`). It carries none
+of Remote Support's incoming-side settings (permissions, approve mode, LAN discovery, direct IP, verification
+method), which an outgoing-only client never reads. Icon, logo, theme, company name and links are Remote Support's.
+
+`load_config.py` cross-checks each `custom.json` against its `client.json`: an incoming one must set
+`custom-rendezvous-server` to the server, an outgoing one must set `custom-rendezvous-server` and `key` to the server
+and key, and any other `conn-type` (or none) fails the build.
+
+**Both apps can be installed on one PC.** RustDesk keys its config folder, IPC pipe, Windows service, install folder,
+uninstall and file-type registry keys, URL scheme, tray mutex and firewall rules to the app name in `custom.json`, and
+the msi's UpgradeCode to the exe name, so different names keep the two apart.
 
 ## Running a build
 
 1. GitHub → **Actions** → **RapidChange remote client (Windows)** → **Run workflow**.
-2. **version**: a `rustdesk/rustdesk` tag, e.g. `1.5.4`. Required. **app_version** is optional and overrides the
+2. **app**: `remote-support` (the default) or `support-console`. Required.
+3. **version**: a `rustdesk/rustdesk` tag, e.g. `1.5.4`. Required. **app_version** is optional and overrides the
    version string inside the client.
-3. Approve the two signing jobs when GitHub asks (if the `code-signing` environment has a required reviewer).
-4. When the run finishes, download the artifact **`rapidchange-remote-support-<version>`** (kept 30 days): the signed
-   `RapidChangeRemoteSupport.exe` and `RapidChangeRemoteSupport.msi`.
+4. Approve the two signing jobs when GitHub asks (if the `code-signing` environment has a required reviewer).
+5. When the run finishes, download the artifact (kept 30 days):
+   - `remote-support`: **`rapidchange-remote-support-<version>`**, the signed `RapidChangeRemoteSupport.exe` and
+     `RapidChangeRemoteSupport.msi`;
+   - `support-console`: **`rapidchange-support-console-<version>`**, the signed `RapidChangeSupportConsole.exe` and
+     `RapidChangeSupportConsole.msi`.
 
-The first job, **Check the build settings**, stops the run before anything builds if the server key in
-`client.json` is empty or a setting is invalid. The **Sign the files built here** job's summary lists every PE file
+One run builds one app; dispatch it once per app.
+
+The first job, **Check the build settings**, stops the run before anything builds if the `app` input is not one of
+the two, the server key in that app's `client.json` is empty, or a setting is invalid. The **Sign the files built here** job's summary lists every PE file
 in the package, where it came from, and whether it was signed.
 
 ## How the build is split
@@ -53,7 +83,7 @@ there; files are only classified, signed and verified.
 | `build` | no | Everything up to the unsigned app folder, and `CustomActions.dll`. | `unsigned-build`, `package-sources` |
 | `sign-inner` | **yes** | Classifies the PE files; signs those built here and `CustomActions.dll`; verifies. | `signed-inner` |
 | `package` | no | Packs the self-extracting exe; builds the msi around the signed `CustomActions.dll` without rebuilding it (a SHA-256 check stops the run if it changes). | `unsigned-final` |
-| `sign-outer` | **yes** | Signs the final exe and msi; verifies. | `rapidchange-remote-support-<version>` (30 days) |
+| `sign-outer` | **yes** | Signs the final exe and msi; verifies. | `rapidchange-<app>-<version>` (30 days) |
 
 The intermediate artifacts are kept one day.
 
@@ -76,8 +106,9 @@ The Flutter SDK is installed by our own `Install flutter` step (not `subosito/fl
    Same values as RCATC.Services' `code-signing` environment. Under **Deployment branches**, allow `master` only.
    Optionally add James as a **required reviewer**: that means one approval per signing job, so two per build.
 3. **Enable Actions** on this repo.
-4. **The server key**: copy `id_ed25519.pub` from the RustDesk server into `"key"` in `rcatc/client.json` and
-   commit it. It is the server's public key, not a secret.
+4. **The server key**: copy `id_ed25519.pub` from the RustDesk server into `"key"` in both
+   `rcatc/remote-support/client.json` and `rcatc/support-console/client.json`, and into `override-settings.key` in
+   `rcatc/support-console/custom.json`, and commit them. It is the server's public key, not a secret.
 5. **The icon and logo**: `rcatc/icon.png` and `rcatc/logo.png` are the real artwork. The icon must be square and
    256 px or larger; `resize_icons.py` stops the build otherwise.
 
@@ -95,7 +126,7 @@ Upstream changes reach our build only by hand. After merging `bryangerlach/rdgen
    Don't port seds that point the updater at `downloadLink` (`src/updater.rs`, `update_progress.dart`): it's a link
    only.
 4. **`rdgenerator/views.py`, `generate_custom_client()`**: if it changes a key name or a default, update
-   `rcatc/custom.json` or `rcatc/scripts/load_config.py` to match.
+   both `rcatc/<app>/custom.json` files or `rcatc/scripts/load_config.py` to match.
 5. **Actions**: if upstream bumps an action in `bridge.yml` or `third-party-RustDeskTempTopMostWindow.yml`, re-pin it
    to the new tag's full commit SHA. Keep the pins in `rcatc-windows.yml` in step.
 6. A new PE file in the package stops the build at **Sign the files built here**; classify it in

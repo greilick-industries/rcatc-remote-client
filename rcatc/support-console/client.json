@@ -1,0 +1,20 @@
+{
+  "server": "remote.rapidchangeatc.com",
+  "serverPort": "",
+  "key": "gB3SNdt7XhViw2qCmBWi1cljXWhbNgZq3O3PwrzpzKM=",
+  "apiServer": "",
+  "appname": "RapidChange Support Console",
+  "filename": "RapidChangeSupportConsole",
+  "compname": "Greilick Industries LLC",
+  "urlLink": "https://rapidchangeatc.com",
+  "downloadLink": "https://lab.rapidchangeatc.com/support",
+  "rdgen": false,
+  "delayFix": false,
+  "xOffline": false,
+  "removeNewVersionNotif": true,
+  "update_public_key": "",
+  "themeColor": "FA6401",
+  "themeSurfaceLight": "F8F7F5",
+  "themeSurfaceDark": "111111",
+  "themeMeColor": "FA6401"
+}
