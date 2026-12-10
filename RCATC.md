@@ -59,6 +59,8 @@ The intermediate artifacts are kept one day.
 
 The custom Flutter engine (`rustdesk/engine`, `main` release) is pinned by SHA-256 in `ENGINE_SHA256` on the build job's engine step. To update it, download the new zip, run `Get-FileHash -Algorithm SHA256`, and change the value, as a deliberate change made alongside a RustDesk version change.
 
+The Flutter SDK is installed by our own `Install flutter` step (not `subosito/flutter-action`, whose `setup.sh` needs `unzip`, missing on some Windows runner images, and still reports success when the extract fails). It downloads `flutter_windows_<FLUTTER_VERSION>-stable.zip` from Google's release storage and checks it against `FLUTTER_SHA256` on that step. The pin sits beside the engine pin, and a Flutter version change updates `FLUTTER_VERSION`, `FLUTTER_SHA256` (from `releases_windows.json`, confirmed by hashing the zip) and the engine pin together.
+
 ## Before the first build
 
 1. **Azure.** On the app registration the signing uses (the one `RCATC.Services` signs Lab with), add a federated
