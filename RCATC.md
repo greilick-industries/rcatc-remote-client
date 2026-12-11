@@ -47,6 +47,13 @@ and key, and any other `conn-type` (or none) fails the build.
 uninstall and file-type registry keys, URL scheme, tray mutex and firewall rules to the app name in `custom.json`, and
 the msi's UpgradeCode to the exe name, so different names keep the two apart.
 
+**`app-name` has no spaces and equals `filename`** (`RapidChangeRemoteSupport`, `RapidChangeSupportConsole`);
+`load_config.py` fails the build otherwise. RustDesk's in-app Install rejects a name with a space (it passes the
+name unquoted to `reg add` and `sc create`), and its "is this installed?" check looks for
+`%ProgramFiles%\<app-name>\<app-name>.exe` and the msi's `InstallState\<app-name>` registry key, which the msi
+writes under the space-free exe name. With a spaced `app-name` an msi-installed client was never found, so the
+Console showed the Install banner.
+
 ## Running a build
 
 1. GitHub → **Actions** → **RapidChange remote client (Windows)** → **Run workflow**.

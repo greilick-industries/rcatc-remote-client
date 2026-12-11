@@ -1,7 +1,7 @@
 {
   "conn-type": "incoming",
   "disable-settings": "Y",
-  "app-name": "RapidChange Remote Support",
+  "app-name": "RapidChangeRemoteSupport",
   "override-settings": {
     "hide-powered-by-me": "Y",
     "enable-lan-discovery": "N",

@@ -56,6 +56,9 @@ import re
 import sys
 import tempfile
 
+# RustDesk's check on the app name (src/platform/windows.rs): letters, digits, hyphen, underscore.
+APP_NAME_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_-]*")
+
 # The keys a secrets.json carries that the Windows workflow still reads. Anything in
 # client.json outside this set is an error, so a typo cannot quietly drop a setting.
 STRING_KEYS = (
@@ -179,6 +182,20 @@ def build_env(client, custom):
         raise ConfigError(
             f"custom.json app-name is {custom.get('app-name')!r}; client.json appname "
             f"is {appname_display!r}"
+        )
+    # KICKOFF RRC-WIN8, ruling 1: app-name must equal the file name and be a name RustDesk's
+    # own install check accepts (its `reg add` / `sc create` calls take the name unquoted, so
+    # a space fails the in-app Install). Checked on the raw custom.json value.
+    cname = custom.get("app-name")
+    if not isinstance(cname, str) or cname != filename:
+        raise ConfigError(
+            f"custom.json app-name is {cname!r}; it must equal client.json filename {filename!r}"
+        )
+    if not APP_NAME_RE.fullmatch(cname):
+        raise ConfigError(
+            f"custom.json app-name {cname!r} is not a name RustDesk's Install accepts: it must "
+            f"start with a letter, digit, underscore or hyphen and hold only letters, digits, "
+            f"hyphens and underscores (no spaces)"
         )
     # KICKOFF RRC-WIN7, ruling 5: each direction must name our server, and any other
     # conn-type (or none, which RustDesk treats as both directions) fails.
