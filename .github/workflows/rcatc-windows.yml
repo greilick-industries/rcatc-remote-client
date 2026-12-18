@@ -3,13 +3,14 @@
 # (KICKOFF RRC-WIN7):
 #   - remote-support:  RapidChange Remote Support, for customers: incoming only, click to accept.
 #   - support-console: RapidChange Support Console, for staff: outgoing only.
-# Each app's settings live in rcatc/<app>/ (client.json, custom.json); the icon and logo are shared.
+# Each app's settings live in rcatc/<app>/ (client.json, custom.json, icon.png); the logo is shared.
 #
 # Derived from generator-windows.yml (KICKOFF-2026-12-08-RRC-WIN1). That file and the other generator workflows stay
 # as upstream wrote them; RCATC.md says how to port an upstream change into this one. Differences from upstream:
 #   - Settings come from rcatc/<app>/client.json and custom.json, through rcatc/scripts/load_config.py --app,
 #     instead of an encrypted secrets.json fetched from the RDGen web app. No GENURL, ZIP_PASSWORD or SIGN_BASE_URL.
-#   - The icon and logo are rcatc/icon.png and rcatc/logo.png, not downloads from the web app.
+#   - The icon is rcatc/<app>/icon.png (one per app) and the logo is rcatc/logo.png (shared), not downloads from the
+#     web app.
 #   - The patch scripts and printer-adapter/ are read from this repo, never fetched from bryangerlach/rdgen.
 #   - RustDeskTempTopMostWindow is built by the build-topmostwindow job below, not by calling
 #     third-party-RustDeskTempTopMostWindow.yml: that workflow downloads and decrypts the secrets zip and posts to
@@ -575,14 +576,14 @@ jobs:
           path: C:\vcpkg\installed
           key: vcpkg-windows-${{ env.VCPKG_COMMIT_ID }}-${{ env.VCPKG_TRIPLET }}
 
-      # Upstream's "magick stuff", from rcatc/icon.png instead of a download, made by Pillow instead of `magick`.
+      # Upstream's "magick stuff", from rcatc/<app>/icon.png instead of a download, made by Pillow instead of `magick`.
       # resize_icons.py writes icon.ico (256,128,96,64,48,40,32,24,20,16: every size Windows asks for at 100-200%
       # scaling), tray-icon.ico (a single 32x32 like upstream: the tray decodes the largest entry, and a 256 entry
       # is shrunk to 16-24 px by the shell and comes out jagged), 32x32.png, 64x64.png, 128x128.png and
       # 128x128@2x.png (256x256). It fails unless the icon is square and at least 256x256.
       - name: magick stuff
         run: |
-          Copy-Item -LiteralPath ./_rcatc/rcatc/icon.png -Destination ./res/iconx.png
+          Copy-Item -LiteralPath ./_rcatc/rcatc/$env:RCATC_APP/icon.png -Destination ./res/iconx.png
           mv ./res/icon.ico ./res/icon.ico.bak
           mv ./res/icon.png ./res/icon.png.bak
           mv ./res/tray-icon.ico ./res/tray-icon.ico.bak

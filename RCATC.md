@@ -20,7 +20,7 @@ to build, and each client's settings live in its own folder under `rcatc/`:
 |---|---|
 | `rcatc/<app>/client.json` | Server, server key, app and company name, file name, patch switches, brand colors: the values upstream's `secrets.json` carried. |
 | `rcatc/<app>/custom.json` | The client's runtime config (`custom_.txt`): direction, locked settings, and for Remote Support the incoming-side permissions. Key names as `generate_custom_client()` in `rdgenerator/views.py` writes them. The package job writes `custom_.txt` with `load_config.py --write-custom` (not from the environment) and `--check-custom` fails the build unless it decodes to the app's `custom.json`, self-testing first that an empty file and a one-character change fail. |
-| `rcatc/icon.png`, `rcatc/logo.png` | App icon and in-app logo, shared by both apps. |
+| `rcatc/<app>/icon.png`, `rcatc/logo.png` | `rcatc/<app>/icon.png` is that app's icon; `rcatc/logo.png` is the in-app logo, shared by both apps. |
 | `rcatc/scripts/` | `load_config.py --app <app>` (turns that app's two JSON files into the build's environment, with upstream's defaults, and cross-checks them), `resize_icons.py` (the icon files, with Pillow pinned in `requirements-icons.txt`) and the signing scripts. |
 
 `<app>` is `remote-support` or `support-console`. The two `client.json` files differ only in `appname` and
@@ -37,7 +37,7 @@ What **Support Console** does: it only makes outgoing sessions (`conn-type: outg
 server or listens for connections, and its msi installs no service. Settings are locked; the ID server and key are
 built in and also locked in `custom.json` (`override-settings`: `custom-rendezvous-server`, `key`). It carries none
 of Remote Support's incoming-side settings (permissions, approve mode, LAN discovery, direct IP, verification
-method), which an outgoing-only client never reads. Icon, logo, theme, company name and links are Remote Support's.
+method), which an outgoing-only client never reads. Logo, theme, company name and links are Remote Support's.
 
 `load_config.py` cross-checks each `custom.json` against its `client.json`: an incoming one must set
 `custom-rendezvous-server` to the server, an outgoing one must set `custom-rendezvous-server` and `key` to the server
@@ -116,8 +116,8 @@ The Flutter SDK is installed by our own `Install flutter` step (not `subosito/fl
 4. **The server key**: copy `id_ed25519.pub` from the RustDesk server into `"key"` in both
    `rcatc/remote-support/client.json` and `rcatc/support-console/client.json`, and into `override-settings.key` in
    `rcatc/support-console/custom.json`, and commit them. It is the server's public key, not a secret.
-5. **The icon and logo**: `rcatc/icon.png` and `rcatc/logo.png` are the real artwork. The icon must be square and
-   256 px or larger; `resize_icons.py` stops the build otherwise.
+5. **The icons and logo**: each app has its own icon, `rcatc/<app>/icon.png`, and both share `rcatc/logo.png`; all are
+   the real artwork. Each icon must be square and 256 px or larger; `resize_icons.py` stops the build otherwise.
 
 ## Taking an upstream merge
 
